@@ -43,7 +43,7 @@
 
 **前置条件**：已刷入 LSPosed（Zygisk 版），Android 8.0 及以上。
 
-1. 下载并安装 [`ReedenUnlock-1.6.apk`](../../releases/latest)
+1. 下载并安装 [`ReedenUnlock-1.6.apk`](https://github.com/l-l-l0/ReedenUnlock/releases/latest)
 2. 打开 **LSPosed 管理器 → 模块**，勾选 **Reeden Unlock**
    （作用域已固定为 `app.reeden`，不用手动选）
 3. **强杀 Reeden** 再重新打开（必须，不能只从后台划掉）
