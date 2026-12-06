@@ -1,0 +1,138 @@
+# Reeden Unlock
+
+一个 **LSPosed 模块**，解锁 Reeden 阅读器（`app.reeden`）的全部会员功能。
+
+- 只在内存里生效，**不改动 App 的任何磁盘文件**
+- App 更新 / 重装后自动回到原版，不会写坏
+- 版本不匹配时**整体跳过**，不会误改
+
+---
+
+## 已解锁的功能
+
+| 功能 | 备注 |
+|---|---|
+| 会员权益判定（去除全部付费墙） | 全局生效 |
+| AI / API 翻译 | 需在设置里填自己的 API Key |
+| AI 生成封面 | |
+| 阅读日历时间线 | |
+| 更换 App 图标 | 副作用：桌面入口会失效，去设置里重选一次启动入口 |
+| 字体导入 | 可导入多个自定义字体 |
+| 阅读页划词编辑 | 编辑 / 删除 / 插入 / 设为 / 角色 / 配置 → 保存 |
+| 新建阅读主题 | 我的 → 阅读主题 →「+」→ 新建主题；阅读器 → 设置 → 阅读主题 →「+」也能建 |
+
+> Reeden 2.1.1 起大部分会员功能需要**先登录账号**才能看到效果。
+
+---
+
+## 支持的版本
+
+| Reeden | versionCode | 状态 |
+|---|---|---|
+| 2.1.1 | **815** | ✅ 已验证 |
+| 2.1.1 | 814 | ✅ 已适配 |
+| 2.0.0 | 808 | ✅ 已适配 |
+
+模块会自动识别当前安装的版本；三个都不匹配时**什么都不做**，App 保持原样。
+
+查看 Reeden 版本：设置 → 关于，或 `dumpsys package app.reeden | grep versionCode`。
+
+---
+
+## 安装
+
+**前置条件**：已刷入 LSPosed（Zygisk 版），Android 8.0 及以上。
+
+1. 下载并安装 [`ReedenUnlock-1.6.apk`](../../releases/latest)
+2. 打开 **LSPosed 管理器 → 模块**，勾选 **Reeden Unlock**
+   （作用域已固定为 `app.reeden`，不用手动选）
+3. **强杀 Reeden** 再重新打开（必须，不能只从后台划掉）
+4. 确认生效：
+
+```bash
+adb logcat -s ReedenUnlock
+```
+
+最后一行应该出现：
+
+```
+patched 131 sites in libapp.so (file-mmap-fixed-rwx), readback OK
+```
+
+（`131` 是 2.1.1/815 的补丁数，2.1.1/814 是 `129`，2.0.0 是 `129`。）
+
+---
+
+## 常见问题
+
+**Q：勾选了模块但没效果？**
+A：确认 Reeden 被**彻底强杀**过（设置 → 应用 → 强制停止），只从后台划掉不生效。
+
+**Q：日志里没有任何 `ReedenUnlock` 输出？**
+A：说明 LSPosed 没把模块注入进 `app.reeden`。检查模块是否勾选、LSPosed 是否为 Zygisk 版。
+
+**Q：Reeden 更新后失效了？**
+A：正常现象，新版本需要重新生成补丁表（见下）。
+
+**Q：会不会把 App 弄坏 / 被封号？**
+A：模块只改内存里的判定，不改磁盘文件、不改账号数据；重装 App 即完全恢复原版。
+
+**Q：不想用 root / LSPosed？**
+A：也可以走「替换 `libapp.so`」路线 —— 用 `tools/reeden_autopatch.py` 生成补丁后的 so，
+再重打包 APK 安装。这个包体积较大且包含原 App 代码，本仓库不提供。
+
+---
+
+## 适配新版本
+
+仓库自带自动脚本，不需要手工逆向：
+
+```bash
+# 1. 从新版本 APK 里取出 lib/arm64-v8a/libapp.so
+# 2. 自动定位并生成补丁后的 so + 补丁表
+python3 tools/reeden_autopatch.py <orig_libapp.so> <out_libapp.so> --report gates.json
+
+# 3. 生成 Profile 代码，贴进 src/com/yg/reedenunlock/Patches.java
+#    （新的 Profile 放到 ALL 数组最前面）
+python3 gen_patches.py <orig_libapp.so> <out_libapp.so> <PROFILE_NAME>
+
+# 4. 重新构建
+./build.sh
+```
+
+脚本会按结构特征自动定位全部会员门，不写死地址，换版本一般不用改脚本。
+
+---
+
+## 自行构建
+
+```bash
+./build.sh
+```
+
+需要 Android SDK（build-tools 35、platforms/android-35）和
+`io.github.libxposed:api:102.0.0` 的 `classes.jar`（放到 `/tmp/lxp/classes.jar`）。
+产物是 `ReedenUnlock-1.6.apk`。
+
+---
+
+## 目录结构
+
+```
+src/                      模块源码（libxposed API 102）
+  AndroidManifest.xml
+  com/yg/reedenunlock/
+    ReedenUnlock.java     入口：挂钩 libapp.so 载入 + Activity 创建
+    Patcher.java          内存补丁写入（三种写入路径 + 回读校验）
+    Patches.java          各版本的补丁表（自动生成，勿手改）
+res/  resources/          资源与 LSPosed 元数据
+build.sh                  一键构建 + 签名
+gen_patches.py            由「原始 so / 补丁后 so」生成 Patches.java 里的 Profile
+tools/reeden_autopatch.py 自动定位会员门并打补丁（换新版本用）
+```
+
+---
+
+## 说明
+
+仅供个人学习与研究使用。Reeden 是其权利人的产品，本仓库与 Reeden 官方无关。
