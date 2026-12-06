@@ -4,7 +4,7 @@
 
 - 只在内存里生效，**不改动 App 的任何磁盘文件**
 - App 更新 / 重装后自动回到原版，不会写坏
-- 版本不匹配时**整体跳过**，不会误改
+- 未收录的版本会**逐点核对后尽力匹配**，匹配不上自动跳过，不会误改
 
 ---
 
@@ -27,13 +27,32 @@
 
 ## 支持的版本
 
-| Reeden | versionCode | 状态 |
-|---|---|---|
-| 2.1.1 | **815** | ✅ 已验证 |
-| 2.1.1 | 814 | ✅ 已适配 |
-| 2.0.0 | 808 | ✅ 已适配 |
+| Reeden | versionCode | 补丁数 | 状态 |
+|---|---|---|---|
+| 2.1.1 | **816** | 132 | ✅ 已验证 |
+| 2.1.1 | 815 | 131 | ✅ 已验证 |
+| 2.1.1 | 814 | 129 | ✅ 已适配 |
+| 2.0.0 | 808 | 129 | ✅ 已适配 |
 
-模块会自动识别当前安装的版本；三个都不匹配时**什么都不做**，App 保持原样。
+### 未收录的版本会「尽力匹配」
+
+从 1.7 起模块**不再要求版本严格相等**：
+
+- 不再校验 `libapp.so` 的文件长度和 text 段基址
+- 逐个补丁点核对磁盘上的原始 4 字节，**命中多少写多少**，对不上的点直接跳过
+- 命中的点少于一半（或少于 8 个）时**整体放弃**，App 保持原样
+- 另外会额外尝试「整段平移」的偏移（text 段基址变了但段内代码没变的情况）
+
+所以遇到没收录的小版本，模块会自己试一把。日志里能看到：
+
+```
+profile V816 (delta +0x0): 132/132 patch sites verified against on-disk bytes
+patched 132 sites in libapp.so (file-mmap-fixed-rwx), readback OK
+```
+
+`132/132` 是完全匹配；如果是 `97/132` 就说明只生效了一部分。
+出现 `best candidate ... only matched 0/132 sites (need 66) - skip` 就是彻底没戏，
+去 [Issues](../../issues) 提一下版本号，我会补一个 Profile。
 
 查看 Reeden 版本：设置 → 关于，或 `dumpsys package app.reeden | grep versionCode`。
 
@@ -43,7 +62,7 @@
 
 **前置条件**：已刷入 LSPosed（Zygisk 版），Android 8.0 及以上。
 
-1. 下载并安装 [`ReedenUnlock-1.6.apk`](https://github.com/l-l-l0/ReedenUnlock/releases/latest)
+1. 下载并安装 [`ReedenUnlock-1.7.apk`](https://github.com/l-l-l0/ReedenUnlock/releases/latest)
 2. 打开 **LSPosed 管理器 → 模块**，勾选 **Reeden Unlock**
    （作用域已固定为 `app.reeden`，不用手动选）
 3. **强杀 Reeden** 再重新打开（必须，不能只从后台划掉）
@@ -56,10 +75,10 @@ adb logcat -s ReedenUnlock
 最后一行应该出现：
 
 ```
-patched 131 sites in libapp.so (file-mmap-fixed-rwx), readback OK
+patched 132 sites in libapp.so (file-mmap-fixed-rwx), readback OK
 ```
 
-（`131` 是 2.1.1/815 的补丁数，2.1.1/814 是 `129`，2.0.0 是 `129`。）
+（`132` 是 2.1.1/816 的补丁数，815 是 `131`，814 / 2.0.0 是 `129`。）
 
 ---
 
@@ -72,7 +91,8 @@ A：确认 Reeden 被**彻底强杀**过（设置 → 应用 → 强制停止）
 A：说明 LSPosed 没把模块注入进 `app.reeden`。检查模块是否勾选、LSPosed 是否为 Zygisk 版。
 
 **Q：Reeden 更新后失效了？**
-A：正常现象，新版本需要重新生成补丁表（见下）。
+A：先看日志。1.7 起模块会自己尝试匹配新版本；如果日志里是
+`best candidate ... - skip`，说明新版本整体重新布局了，需要重新生成补丁表（见下）。
 
 **Q：会不会把 App 弄坏 / 被封号？**
 A：模块只改内存里的判定，不改磁盘文件、不改账号数据；重装 App 即完全恢复原版。
@@ -112,7 +132,7 @@ python3 gen_patches.py <orig_libapp.so> <out_libapp.so> <PROFILE_NAME>
 
 需要 Android SDK（build-tools 35、platforms/android-35）和
 `io.github.libxposed:api:102.0.0` 的 `classes.jar`（放到 `/tmp/lxp/classes.jar`）。
-产物是 `ReedenUnlock-1.6.apk`。
+产物是 `ReedenUnlock-1.7.apk`。
 
 ---
 

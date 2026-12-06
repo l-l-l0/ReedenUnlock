@@ -70,23 +70,23 @@ final class Patcher {
             return false;
         }
 
-        // 按「文件长度 + 补丁点原始字节」挑出匹配的版本 Profile
-        Patches.Profile prof = null;
-        for (Patches.Profile p : Patches.ALL) {
-            if (so.length() != p.libSize) continue;
-            if (p.textVaddr != findTextFileOffset(text)) continue;
-            if (!verifyAgainstDisk(log, so, p)) continue;
-            prof = p;
-            break;
-        }
-        if (prof == null) {
-            log.i("no matching patch profile (libapp.so " + so.length()
-                    + " bytes) - unsupported version, skip");
+        // 尽力而为地挑 Profile：不要求 so 长度 / text 段基址完全一致，
+        // 逐个补丁点核对磁盘上的原始 4 字节，命中多少算多少。
+        long liveTextOff = findTextFileOffset(text);
+        Plan plan = pickPlan(log, so, liveTextOff);
+        if (plan == null) {
+            log.i("no usable patch profile (libapp.so " + so.length()
+                    + " bytes, text @0x" + Long.toHexString(liveTextOff)
+                    + ") - unsupported version, skip");
             return false;
         }
-        log.i("profile " + prof.name + ": all " + prof.count()
-                + " patch sites verified against on-disk bytes");
-        int n = prof.count();
+        Patches.Profile prof = plan.prof;
+        log.i("profile " + prof.name + " (delta " + (plan.delta >= 0 ? "+" : "-")
+                + "0x" + Long.toHexString(Math.abs(plan.delta)) + "): "
+                + plan.idx.length + "/" + prof.count()
+                + " patch sites verified against on-disk bytes"
+                + (plan.idx.length == prof.count() ? "" : ", rest skipped"));
+        int n = plan.idx.length;
 
         initUnsafe(log);
         openMem(log);
@@ -100,21 +100,23 @@ final class Patcher {
         }
         log.i("write path = " + how);
 
-        // ---- 写补丁 ----
+        // ---- 写补丁（只写核对通过的点）----
         int done = 0;
-        for (int i = 0; i < n; i++) {
-            long off = prof.table[i * 3];
+        for (int k = 0; k < n; k++) {
+            int i = plan.idx[k];
+            long off = prof.table[i * 3] + plan.delta;
             int val = (int) prof.table[i * 3 + 2];
-            writeInt(addr + (off - prof.textVaddr), val);
+            writeInt(addr + (off - liveTextOff), val);
             done++;
         }
 
         // ---- 回读校验 ----
         int bad = 0;
-        for (int i = 0; i < n; i++) {
-            long off = prof.table[i * 3];
+        for (int k = 0; k < n; k++) {
+            int i = plan.idx[k];
+            long off = prof.table[i * 3] + plan.delta;
             int want = (int) prof.table[i * 3 + 2];
-            if (readInt(addr + (off - prof.textVaddr)) != want) bad++;
+            if (readInt(addr + (off - liveTextOff)) != want) bad++;
         }
         if (bad != 0) {
             log.i("readback mismatch on " + bad + "/" + n + " sites - FAILED");
@@ -122,6 +124,81 @@ final class Patcher {
         }
         log.i("patched " + done + " sites in libapp.so (" + how + "), readback OK");
         return true;
+    }
+
+    // ------------------------------------------------------------------ 选表
+
+    /** 一份可执行的补丁计划：哪个 Profile、整体偏移多少、哪些补丁点核对通过。 */
+    private static final class Plan {
+        final Patches.Profile prof;
+        final long delta;
+        final int[] idx;
+
+        Plan(Patches.Profile prof, long delta, int[] idx) {
+            this.prof = prof;
+            this.delta = delta;
+            this.idx = idx;
+        }
+    }
+
+    /** 至少要命中这么多点才动手，避免在新版本上乱改。 */
+    private static final int MIN_SITES = 8;
+
+    /**
+     * 在所有 Profile × 候选偏移里挑命中补丁点最多的组合。
+     * 候选偏移只有两个：0（布局完全没变）和「实时 text 段基址 − Profile 记录的基址」
+     * （整段平移但段内代码没变）。都不满足就返回 null，模块什么都不做。
+     */
+    private static Plan pickPlan(Logger log, File so, long liveTextOff) throws Exception {
+        Patches.Profile bestProf = null;
+        long bestDelta = 0;
+        int[] bestIdx = null;
+
+        for (Patches.Profile p : Patches.ALL) {
+            long shifted = liveTextOff - p.textVaddr;
+            long[] deltas = (shifted == 0) ? new long[]{0L} : new long[]{0L, shifted};
+            for (long d : deltas) {
+                int[] hit = verifySites(so, p, d);
+                if (bestIdx == null || hit.length > bestIdx.length) {
+                    bestProf = p;
+                    bestDelta = d;
+                    bestIdx = hit;
+                }
+            }
+        }
+        if (bestProf == null) return null;
+
+        int need = Math.max(MIN_SITES, bestProf.count() / 2);
+        if (bestIdx.length < need) {
+            log.i("best candidate " + bestProf.name + " only matched "
+                    + bestIdx.length + "/" + bestProf.count()
+                    + " sites (need " + need + ") - skip");
+            return null;
+        }
+        return new Plan(bestProf, bestDelta, bestIdx);
+    }
+
+    /** 返回原始 4 字节与预期一致、且落在文件范围内的补丁点序号。 */
+    private static int[] verifySites(File so, Patches.Profile prof, long delta) throws Exception {
+        int n = prof.count();
+        long size = so.length();
+        int[] hit = new int[n];
+        int cnt = 0;
+        byte[] buf = new byte[4];
+        try (RandomAccessFile raf = new RandomAccessFile(so, "r")) {
+            for (int i = 0; i < n; i++) {
+                long off = prof.table[i * 3] + delta;
+                if (off < 0 || off + 4 > size) continue;
+                raf.seek(off);
+                raf.readFully(buf);
+                long got = (buf[0] & 0xffL) | ((buf[1] & 0xffL) << 8)
+                        | ((buf[2] & 0xffL) << 16) | ((buf[3] & 0xffL) << 24);
+                if (got == prof.table[i * 3 + 1]) hit[cnt++] = i;
+            }
+        }
+        int[] out = new int[cnt];
+        System.arraycopy(hit, 0, out, 0, cnt);
+        return out;
     }
 
     // ------------------------------------------------------------------ 映射
@@ -267,29 +344,6 @@ final class Patcher {
 
     // ------------------------------------------------------------------ 校验 / 定位
 
-    private static boolean verifyAgainstDisk(Logger log, File so, Patches.Profile prof)
-            throws Exception {
-        byte[] buf = new byte[4];
-        int n = prof.count();
-        try (RandomAccessFile raf = new RandomAccessFile(so, "r")) {
-            for (int i = 0; i < n; i++) {
-                long off = prof.table[i * 3];
-                long want = prof.table[i * 3 + 1];
-                raf.seek(off);
-                raf.readFully(buf);
-                long got = (buf[0] & 0xffL) | ((buf[1] & 0xffL) << 8)
-                        | ((buf[2] & 0xffL) << 16) | ((buf[3] & 0xffL) << 24);
-                if (got != want) {
-                    log.i("profile " + prof.name + " mismatch at patch #" + i
-                            + " @0x" + Long.toHexString(off)
-                            + " want 0x" + Long.toHexString(want)
-                            + " got 0x" + Long.toHexString(got));
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
 
     private static final class Mapping {
         long start, end;
