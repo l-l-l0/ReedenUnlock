@@ -29,7 +29,8 @@
 
 | Reeden | versionCode | 补丁数 | 状态 |
 |---|---|---|---|
-| 2.1.1 | **817** | 134 | ✅ 已验证 |
+| 2.1.1 | **818** | 135 | ✅ 已验证 |
+| 2.1.1 | 817 | 134 | ✅ 已验证 |
 | 2.1.1 | 816 | 132 | ✅ 已验证 |
 | 2.1.1 | 815 | 131 | ✅ 已验证 |
 | 2.1.1 | 814 | 129 | ✅ 已适配 |
@@ -47,12 +48,12 @@
 所以遇到没收录的小版本，模块会自己试一把。日志里能看到：
 
 ```
-profile V817 (delta +0x0): 134/134 patch sites verified against on-disk bytes
+profile V818 (delta +0x0): 135/135 patch sites verified against on-disk bytes
 patched 132 sites in libapp.so (file-mmap-fixed-rwx), readback OK
 ```
 
-`134/134` 是完全匹配；如果是 `97/134` 就说明只生效了一部分。
-出现 `best candidate ... only matched 0/134 sites (need 67) - skip` 就是彻底没戏，
+`135/135` 是完全匹配；如果是 `97/135` 就说明只生效了一部分。
+出现 `best candidate ... only matched 0/135 sites (need 68) - skip` 就是彻底没戏，
 去 [Issues](../../issues) 提一下版本号，我会补一个 Profile。
 
 查看 Reeden 版本：设置 → 关于，或 `dumpsys package app.reeden | grep versionCode`。
@@ -63,7 +64,7 @@ patched 132 sites in libapp.so (file-mmap-fixed-rwx), readback OK
 
 **前置条件**：已刷入 LSPosed（Zygisk 版），Android 8.0 及以上。
 
-1. 下载并安装 [`ReedenUnlock-1.8.apk`](https://github.com/l-l-l0/ReedenUnlock/releases/latest)
+1. 下载并安装 [`ReedenUnlock-1.9.apk`](https://github.com/l-l-l0/ReedenUnlock/releases/latest)
 2. 打开 **LSPosed 管理器 → 模块**，勾选 **Reeden Unlock**
    （作用域已固定为 `app.reeden`，不用手动选）
 3. **强杀 Reeden** 再重新打开（必须，不能只从后台划掉）
@@ -76,10 +77,10 @@ adb logcat -s ReedenUnlock
 最后一行应该出现：
 
 ```
-patched 134 sites in libapp.so (file-mmap-fixed-rwx), readback OK
+patched 135 sites in libapp.so (file-mmap-fixed-rwx), readback OK
 ```
 
-（`134` 是 2.1.1/817 的补丁数，816 是 `132`，815 是 `131`，814 / 2.0.0 是 `129`。）
+（`135` 是 2.1.1/818 的补丁数，817 是 `134`，816 是 `132`，815 是 `131`，814 / 2.0.0 是 `129`。）
 
 ---
 
@@ -133,7 +134,7 @@ python3 gen_patches.py <orig_libapp.so> <out_libapp.so> <PROFILE_NAME>
 
 需要 Android SDK（build-tools 35、platforms/android-35）和
 `io.github.libxposed:api:102.0.0` 的 `classes.jar`（放到 `/tmp/lxp/classes.jar`）。
-产物是 `ReedenUnlock-1.8.apk`。
+产物是 `ReedenUnlock-1.9.apk`。
 
 ---
 

@@ -41,15 +41,15 @@ KS=/root/workspace/tools/test.keystore
       -alias reeden -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=reeden-patch" >/dev/null 2>&1
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:123456 --key-pass pass:123456 \
       --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-      --out ReedenUnlock-1.8.apk "$OUT/aligned.apk"
-"$BT/apksigner" verify --print-certs ReedenUnlock-1.8.apk | head -2
+      --out ReedenUnlock-1.9.apk "$OUT/aligned.apk"
+"$BT/apksigner" verify --print-certs ReedenUnlock-1.9.apk | head -2
 
 echo
 echo "=== APK 内容 ==="
-unzip -l ReedenUnlock-1.8.apk
+unzip -l ReedenUnlock-1.9.apk
 echo "=== module.prop / java_init.list / scope.list ==="
-unzip -p ReedenUnlock-1.8.apk META-INF/xposed/module.prop
-unzip -p ReedenUnlock-1.8.apk META-INF/xposed/java_init.list
-unzip -p ReedenUnlock-1.8.apk META-INF/xposed/scope.list
+unzip -p ReedenUnlock-1.9.apk META-INF/xposed/module.prop
+unzip -p ReedenUnlock-1.9.apk META-INF/xposed/java_init.list
+unzip -p ReedenUnlock-1.9.apk META-INF/xposed/scope.list
 echo
-echo "OK -> $(pwd)/ReedenUnlock-1.8.apk  ($(du -h ReedenUnlock-1.8.apk | cut -f1))"
+echo "OK -> $(pwd)/ReedenUnlock-1.9.apk  ($(du -h ReedenUnlock-1.9.apk | cut -f1))"
